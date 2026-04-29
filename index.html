@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>GitHub 免费 API 连接器</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <section class="workspace" aria-label="GitHub API connector">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">GitHub REST API</p>
+            <h1>免费公开 API 连接器</h1>
+          </div>
+          <div class="status-pill" id="apiStatus">未连接</div>
+        </header>
+
+        <form class="search-panel" id="searchForm">
+          <label class="field">
+            <span>GitHub 用户名</span>
+            <input id="usernameInput" name="username" type="text" value="octocat" autocomplete="off" placeholder="例如 octocat" required />
+          </label>
+
+          <label class="field token-field">
+            <span>Token（可选）</span>
+            <input id="tokenInput" name="token" type="password" autocomplete="off" placeholder="提高免费请求额度" />
+          </label>
+
+          <button class="primary-button" type="submit">连接 API</button>
+        </form>
+
+        <section class="summary-grid" aria-live="polite">
+          <article class="profile-panel" id="profilePanel">
+            <div class="empty-state">输入用户名后连接 GitHub API。</div>
+          </article>
+
+          <article class="rate-panel">
+            <div class="panel-heading">
+              <h2>请求额度</h2>
+              <button class="ghost-button" id="refreshRateButton" type="button">刷新</button>
+            </div>
+            <dl class="rate-list" id="rateList">
+              <div><dt>剩余</dt><dd>-</dd></div>
+              <div><dt>总额度</dt><dd>-</dd></div>
+              <div><dt>重置时间</dt><dd>-</dd></div>
+            </dl>
+          </article>
+        </section>
+
+        <section class="repo-section">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">Repositories</p>
+              <h2>公开仓库</h2>
+            </div>
+            <select id="repoSort" aria-label="仓库排序">
+              <option value="updated">最近更新</option>
+              <option value="stars">Stars</option>
+              <option value="name">名称</option>
+            </select>
+          </div>
+          <div class="repo-list" id="repoList">
+            <div class="empty-state">仓库结果会显示在这里。</div>
+          </div>
+        </section>
+
+        <section class="api-section">
+          <div class="panel-heading">
+            <div>
+              <p class="eyebrow">API Playground</p>
+              <h2>接口测试台</h2>
+            </div>
+            <button class="ghost-button" id="copyJsonButton" type="button">复制 JSON</button>
+          </div>
+
+          <form class="api-form" id="apiForm">
+            <label class="field method-field">
+              <span>方法</span>
+              <select id="methodInput" aria-label="HTTP 方法">
+                <option value="GET">GET</option>
+              </select>
+            </label>
+            <label class="field endpoint-field">
+              <span>接口路径</span>
+              <input id="endpointInput" type="text" value="/users/octocat" autocomplete="off" placeholder="/users/octocat" />
+            </label>
+            <button class="primary-button" type="submit">发送请求</button>
+          </form>
+
+          <div class="quick-actions" aria-label="常用接口">
+            <button type="button" data-endpoint="/users/octocat">用户资料</button>
+            <button type="button" data-endpoint="/users/octocat/repos?per_page=5&sort=updated">用户仓库</button>
+            <button type="button" data-endpoint="/search/repositories?q=language:javascript+stars:%3E10000&sort=stars&per_page=5">热门仓库搜索</button>
+            <button type="button" data-endpoint="/rate_limit">请求额度</button>
+          </div>
+
+          <pre class="json-output" id="jsonOutput">等待请求...</pre>
+        </section>
+      </section>
+    </main>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
