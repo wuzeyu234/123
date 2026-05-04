@@ -14,7 +14,7 @@
             <p class="eyebrow">GitHub REST API</p>
             <h1>免费公开 API 连接器</h1>
           </div>
-          <div class="status-pill" id="apiStatus">未连接</div>
+          <div class="status-pill" id="apiStatus" role="status" aria-live="polite">未连接</div>
         </header>
 
         <form class="search-panel" id="searchForm">
@@ -23,10 +23,11 @@
             <input id="usernameInput" name="username" type="text" value="octocat" autocomplete="off" placeholder="例如 octocat" required />
           </label>
 
-          <label class="field token-field">
-            <span>Token（可选）</span>
-            <input id="tokenInput" name="token" type="password" autocomplete="off" placeholder="提高免费请求额度" />
-          </label>
+          <div class="field token-field">
+            <span id="tokenInputLabel">Token（可选）</span>
+            <input id="tokenInput" name="token" type="password" autocomplete="off" placeholder="提高免费请求额度" aria-labelledby="tokenInputLabel" />
+            <button class="ghost-button token-clear" id="clearTokenButton" type="button" title="清空 Token 输入">清除 Token</button>
+          </div>
 
           <button class="primary-button" type="submit">连接 API</button>
         </form>
@@ -76,12 +77,10 @@
           </div>
 
           <form class="api-form" id="apiForm">
-            <label class="field method-field">
+            <div class="field method-field">
               <span>方法</span>
-              <select id="methodInput" aria-label="HTTP 方法">
-                <option value="GET">GET</option>
-              </select>
-            </label>
+              <span class="method-readout" aria-label="HTTP 方法">GET</span>
+            </div>
             <label class="field endpoint-field">
               <span>接口路径</span>
               <input id="endpointInput" type="text" value="/users/octocat" autocomplete="off" placeholder="/users/octocat" />

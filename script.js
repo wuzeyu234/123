@@ -13,6 +13,7 @@ const apiForm = document.querySelector("#apiForm");
 const endpointInput = document.querySelector("#endpointInput");
 const jsonOutput = document.querySelector("#jsonOutput");
 const copyJsonButton = document.querySelector("#copyJsonButton");
+const clearTokenButton = document.querySelector("#clearTokenButton");
 const quickActionButtons = document.querySelectorAll("[data-endpoint]");
 
 let lastUser = usernameInput.value.trim();
@@ -82,10 +83,11 @@ function renderProfile(user) {
   const displayName = escapeHtml(user.name || user.login);
   const login = escapeHtml(user.login);
   const bio = escapeHtml(user.bio || "这个用户没有公开简介。");
+  const avatarUrl = escapeHtml(user.avatar_url || "");
 
   profilePanel.innerHTML = `
     <div class="profile-card">
-      <img class="avatar" src="${user.avatar_url}" alt="${login} 的头像" />
+      <img class="avatar" src="${avatarUrl}" alt="${login} 的头像" referrerpolicy="no-referrer" />
       <div>
         <h2 class="profile-name">${displayName}</h2>
         <p class="profile-login">@${login}</p>
@@ -109,7 +111,7 @@ function sortedRepos() {
   const sort = repoSort.value;
 
   if (sort === "stars") {
-    return repos.sort((a, b) => b.stargazers_count - a.stargazers_count);
+    return repos.sort((a, b) => (b.stargazers_count ?? 0) - (a.stargazers_count ?? 0));
   }
 
   if (sort === "name") {
@@ -184,10 +186,14 @@ async function loadUser(username) {
   profilePanel.innerHTML = `<div class="empty-state">正在读取 GitHub API...</div>`;
   repoList.innerHTML = `<div class="empty-state">正在读取仓库...</div>`;
 
+  // refreshRate 与主请求解耦：rate_limit 失败不应该让 profile / repos 一起失败。
+  refreshRate().catch((error) => {
+    console.warn("refreshRate failed:", error);
+  });
+
   const [user, repos] = await Promise.all([
     githubFetch(`/users/${encodeURIComponent(username)}`),
     githubFetch(`/users/${encodeURIComponent(username)}/repos?per_page=30&sort=updated`),
-    refreshRate(),
   ]);
 
   lastUser = username;
@@ -260,6 +266,13 @@ copyJsonButton.addEventListener("click", async () => {
     copyJsonButton.textContent = "复制 JSON";
   }, 1200);
 });
+
+if (clearTokenButton) {
+  clearTokenButton.addEventListener("click", () => {
+    tokenInput.value = "";
+    tokenInput.focus();
+  });
+}
 
 loadUser(lastUser).catch((error) => {
   setStatus("连接失败", "error");
