@@ -14,11 +14,22 @@ const endpointInput = document.querySelector("#endpointInput");
 const jsonOutput = document.querySelector("#jsonOutput");
 const copyJsonButton = document.querySelector("#copyJsonButton");
 const clearTokenButton = document.querySelector("#clearTokenButton");
+const connectButton = document.querySelector("#connectButton");
 const quickActionButtons = document.querySelectorAll("[data-endpoint]");
 
 let lastUser = usernameInput.value.trim();
 let lastRepos = [];
 let lastJsonText = "";
+
+const ORIGINAL_CONNECT_TEXT = connectButton ? connectButton.textContent : "连接 API";
+const ORIGINAL_CLEAR_TEXT = clearTokenButton ? clearTokenButton.textContent : "清除";
+const ORIGINAL_COPY_TEXT = copyJsonButton ? copyJsonButton.textContent : "复制结果";
+const EMPTY_JSON_PLACEHOLDER =
+  "暂无结果。点击上方按钮发起请求后，JSON 会显示在这里。";
+
+let connectInFlight = false;
+let clearTokenResetTimer = null;
+let copyResetTimer = null;
 
 function escapeHtml(value) {
   return String(value ?? "")
@@ -44,7 +55,7 @@ function authHeaders() {
 }
 
 function normalizeEndpoint(value) {
-  const trimmed = value.trim();
+  const trimmed = (value || "").trim();
   if (!trimmed) return "/users/octocat";
   if (trimmed.startsWith("https://api.github.com/")) {
     return trimmed.replace("https://api.github.com", "");
@@ -53,17 +64,74 @@ function normalizeEndpoint(value) {
 }
 
 async function githubFetch(path) {
-  const response = await fetch(`${API_BASE}${normalizeEndpoint(path)}`, {
-    headers: authHeaders(),
-  });
-
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({}));
-    const message = detail.message || `HTTP ${response.status}`;
-    throw new Error(message);
+  let response;
+  try {
+    response = await fetch(`${API_BASE}${normalizeEndpoint(path)}`, {
+      headers: authHeaders(),
+    });
+  } catch (networkError) {
+    const wrapped = new Error(networkError?.message || "Network request failed");
+    wrapped.status = 0;
+    wrapped.cause = networkError;
+    throw wrapped;
   }
 
-  return response.json();
+  if (!response.ok) {
+    let detail = {};
+    try {
+      detail = await response.json();
+    } catch (_parseError) {
+      detail = {};
+    }
+    const message = detail.message || `HTTP ${response.status}`;
+    const error = new Error(message);
+    error.status = response.status;
+    error.detail = detail;
+    throw error;
+  }
+
+  try {
+    return await response.json();
+  } catch (parseError) {
+    const wrapped = new Error("响应不是合法 JSON。");
+    wrapped.status = response.status;
+    wrapped.cause = parseError;
+    throw wrapped;
+  }
+}
+
+function formatError(error, context) {
+  const status = error?.status;
+  const raw = error?.message || "未知错误";
+  const isRateLimit =
+    /rate limit/i.test(raw) ||
+    /api rate limit/i.test(raw) ||
+    (status === 403 && /limit/i.test(raw));
+  const isBadCreds = /bad credentials/i.test(raw);
+
+  if (status === 0) {
+    return "网络连接失败：无法访问 api.github.com，请检查网络后重试。";
+  }
+  if (status === 401 || isBadCreds) {
+    return "Token 无效或权限不足，请检查 Personal Access Token 是否正确、是否过期。";
+  }
+  if (isRateLimit) {
+    return "GitHub 请求额度已用完。等待重置，或填写 Token 提升到 5000 次/小时。";
+  }
+  if (status === 404) {
+    if (context === "user") return "找不到这个用户，请检查用户名拼写。";
+    return "找不到该资源（404）。请检查接口路径。";
+  }
+  if (status === 403) {
+    return "请求被拒绝（403）：可能是权限不足或被防滥用机制拦截。";
+  }
+  if (status === 422) {
+    return "请求参数无效（422）。请检查接口路径与查询字符串。";
+  }
+  if (typeof status === "number" && status >= 500) {
+    return `GitHub 服务异常（${status}）。请稍后再试。`;
+  }
+  return `请求失败：${raw}`;
 }
 
 function setStatus(text, mode = "") {
@@ -93,9 +161,9 @@ function renderProfile(user) {
         <p class="profile-login">@${login}</p>
         <p class="profile-bio">${bio}</p>
         <div class="stats">
-          <div class="stat"><strong>${user.public_repos}</strong><span>公开仓库</span></div>
-          <div class="stat"><strong>${user.followers}</strong><span>关注者</span></div>
-          <div class="stat"><strong>${user.following}</strong><span>正在关注</span></div>
+          <div class="stat"><strong>${user.public_repos ?? 0}</strong><span>公开仓库</span></div>
+          <div class="stat"><strong>${user.followers ?? 0}</strong><span>关注者</span></div>
+          <div class="stat"><strong>${user.following ?? 0}</strong><span>正在关注</span></div>
         </div>
       </div>
     </div>
@@ -145,8 +213,8 @@ function renderRepos() {
           <p class="repo-description">${description}</p>
           <div class="repo-meta">
             <span>${language}</span>
-            <span>${repo.stargazers_count} stars</span>
-            <span>${repo.forks_count} forks</span>
+            <span>${repo.stargazers_count ?? 0} stars</span>
+            <span>${repo.forks_count ?? 0} forks</span>
             <span>更新于 ${formatDate(repo.updated_at)}</span>
           </div>
         </article>
@@ -156,7 +224,7 @@ function renderRepos() {
 }
 
 function renderRate(rate) {
-  const core = rate.resources?.core || rate.rate;
+  const core = rate?.resources?.core || rate?.rate;
   const resetDate = core?.reset ? new Date(core.reset * 1000) : null;
 
   rateList.innerHTML = `
@@ -172,8 +240,24 @@ function renderError(message) {
 }
 
 function renderJson(data) {
-  lastJsonText = JSON.stringify(data, null, 2);
-  jsonOutput.textContent = lastJsonText;
+  if (data === undefined || data === null) {
+    lastJsonText = "";
+    jsonOutput.textContent = EMPTY_JSON_PLACEHOLDER;
+    return;
+  }
+  let text;
+  try {
+    text = JSON.stringify(data, null, 2);
+  } catch (_e) {
+    text = String(data);
+  }
+  if (!text) {
+    lastJsonText = "";
+    jsonOutput.textContent = EMPTY_JSON_PLACEHOLDER;
+    return;
+  }
+  lastJsonText = text;
+  jsonOutput.textContent = text;
 }
 
 async function refreshRate() {
@@ -213,25 +297,41 @@ async function runApiRequest(endpoint) {
   try {
     const data = await githubFetch(normalized);
     renderJson(data);
-    await refreshRate();
+    refreshRate().catch(() => {});
     setStatus("已连接", "connected");
   } catch (error) {
     lastJsonText = "";
-    jsonOutput.textContent = `请求失败：${error.message}`;
+    const friendly = formatError(error, "playground");
+    jsonOutput.textContent = `请求失败：${friendly}`;
     setStatus("请求失败", "error");
   }
 }
 
+function setConnectingState(isConnecting) {
+  if (!connectButton) return;
+  connectButton.disabled = isConnecting;
+  connectButton.textContent = isConnecting ? "连接中..." : ORIGINAL_CONNECT_TEXT;
+}
+
 searchForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (connectInFlight) return;
+
   const username = usernameInput.value.trim();
   if (!username) return;
+
+  connectInFlight = true;
+  setConnectingState(true);
 
   try {
     await loadUser(username);
   } catch (error) {
+    const friendly = formatError(error, "user");
     setStatus("连接失败", "error");
-    renderError(error.message);
+    renderError(friendly);
+  } finally {
+    connectInFlight = false;
+    setConnectingState(false);
   }
 });
 
@@ -247,8 +347,9 @@ refreshRateButton.addEventListener("click", async () => {
     await refreshRate();
     setStatus(lastUser ? "已连接" : "已刷新", "connected");
   } catch (error) {
+    const friendly = formatError(error, "rate");
     setStatus("刷新失败", "error");
-    renderError(error.message);
+    renderError(friendly);
   }
 });
 
@@ -259,11 +360,27 @@ quickActionButtons.forEach((button) => {
 });
 
 copyJsonButton.addEventListener("click", async () => {
-  if (!lastJsonText) return;
-  await navigator.clipboard.writeText(lastJsonText);
-  copyJsonButton.textContent = "已复制";
-  window.setTimeout(() => {
-    copyJsonButton.textContent = "复制 JSON";
+  if (copyResetTimer) {
+    window.clearTimeout(copyResetTimer);
+    copyResetTimer = null;
+  }
+  if (!lastJsonText) {
+    copyJsonButton.textContent = "暂无结果可复制";
+    copyResetTimer = window.setTimeout(() => {
+      copyJsonButton.textContent = ORIGINAL_COPY_TEXT;
+      copyResetTimer = null;
+    }, 1200);
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(lastJsonText);
+    copyJsonButton.textContent = "已复制";
+  } catch (_e) {
+    copyJsonButton.textContent = "复制失败";
+  }
+  copyResetTimer = window.setTimeout(() => {
+    copyJsonButton.textContent = ORIGINAL_COPY_TEXT;
+    copyResetTimer = null;
   }, 1200);
 });
 
@@ -271,10 +388,32 @@ if (clearTokenButton) {
   clearTokenButton.addEventListener("click", () => {
     tokenInput.value = "";
     tokenInput.focus();
+    if (clearTokenResetTimer) {
+      window.clearTimeout(clearTokenResetTimer);
+    }
+    clearTokenButton.textContent = "Token 已清空";
+    clearTokenResetTimer = window.setTimeout(() => {
+      clearTokenButton.textContent = ORIGINAL_CLEAR_TEXT;
+      clearTokenResetTimer = null;
+    }, 1500);
   });
 }
 
-loadUser(lastUser).catch((error) => {
-  setStatus("连接失败", "error");
-  renderError(error.message);
-});
+(async function bootstrap() {
+  if (!lastUser) {
+    setStatus("未连接");
+    return;
+  }
+  connectInFlight = true;
+  setConnectingState(true);
+  try {
+    await loadUser(lastUser);
+  } catch (error) {
+    const friendly = formatError(error, "user");
+    setStatus("连接失败", "error");
+    renderError(friendly);
+  } finally {
+    connectInFlight = false;
+    setConnectingState(false);
+  }
+})();

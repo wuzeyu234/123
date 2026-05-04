@@ -182,6 +182,52 @@ select:focus {
   padding: 0 12px;
 }
 
+.ghost-button:hover:not(:disabled) {
+  border-color: #99d6c9;
+  background: var(--accent-soft);
+}
+
+.primary-button:disabled,
+.primary-button[disabled] {
+  background: var(--accent);
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.token-field {
+  min-width: 0;
+}
+
+.token-field-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.token-field-input input {
+  min-width: 0;
+}
+
+.token-clear {
+  white-space: nowrap;
+  padding: 0 14px;
+}
+
+.method-readout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fbfcfb;
+  color: var(--ink);
+  padding: 0 14px;
+  font-weight: 800;
+  letter-spacing: 0.5px;
+}
+
 .summary-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr);
@@ -408,6 +454,16 @@ select:focus {
   .avatar {
     width: 74px;
     height: 74px;
+  }
+
+  .search-panel .primary-button,
+  .api-form .primary-button {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .token-field-input {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 }
 
