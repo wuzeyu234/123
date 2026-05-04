@@ -15,6 +15,7 @@ const jsonOutput = document.querySelector("#jsonOutput");
 const copyJsonButton = document.querySelector("#copyJsonButton");
 const clearTokenButton = document.querySelector("#clearTokenButton");
 const connectButton = document.querySelector("#connectButton");
+const apiSubmitButton = apiForm.querySelector('button[type="submit"]');
 const quickActionButtons = document.querySelectorAll("[data-endpoint]");
 
 let lastUser = usernameInput.value.trim();
@@ -24,10 +25,13 @@ let lastJsonText = "";
 const ORIGINAL_CONNECT_TEXT = connectButton ? connectButton.textContent : "连接 API";
 const ORIGINAL_CLEAR_TEXT = clearTokenButton ? clearTokenButton.textContent : "清除";
 const ORIGINAL_COPY_TEXT = copyJsonButton ? copyJsonButton.textContent : "复制结果";
+const ORIGINAL_API_SUBMIT_TEXT = apiSubmitButton ? apiSubmitButton.textContent : "发送请求";
 const EMPTY_JSON_PLACEHOLDER =
   "暂无结果。点击上方按钮发起请求后，JSON 会显示在这里。";
 
 let connectInFlight = false;
+let runApiInFlight = false;
+let copyInFlight = false;
 let clearTokenResetTimer = null;
 let copyResetTimer = null;
 
@@ -288,9 +292,25 @@ async function loadUser(username) {
   setStatus("已连接", "connected");
 }
 
+function setApiBusy(busy) {
+  if (apiSubmitButton) {
+    apiSubmitButton.disabled = busy;
+    apiSubmitButton.textContent = busy ? "请求中..." : ORIGINAL_API_SUBMIT_TEXT;
+  }
+  quickActionButtons.forEach((btn) => {
+    btn.disabled = busy;
+  });
+}
+
 async function runApiRequest(endpoint) {
+  if (runApiInFlight) return;
+  runApiInFlight = true;
+  setApiBusy(true);
+
   const normalized = normalizeEndpoint(endpoint);
   endpointInput.value = normalized;
+  // 进入请求即清空上一轮结果，避免请求中点"复制结果"拿到旧 JSON。
+  lastJsonText = "";
   jsonOutput.textContent = "请求中...";
   setStatus("请求中");
 
@@ -304,6 +324,9 @@ async function runApiRequest(endpoint) {
     const friendly = formatError(error, "playground");
     jsonOutput.textContent = `请求失败：${friendly}`;
     setStatus("请求失败", "error");
+  } finally {
+    runApiInFlight = false;
+    setApiBusy(false);
   }
 }
 
@@ -360,28 +383,34 @@ quickActionButtons.forEach((button) => {
 });
 
 copyJsonButton.addEventListener("click", async () => {
+  if (copyInFlight) return;
+  copyInFlight = true;
+  copyJsonButton.disabled = true;
+
   if (copyResetTimer) {
     window.clearTimeout(copyResetTimer);
     copyResetTimer = null;
   }
-  if (!lastJsonText) {
-    copyJsonButton.textContent = "暂无结果可复制";
+
+  try {
+    if (!lastJsonText) {
+      copyJsonButton.textContent = "暂无结果可复制";
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(lastJsonText);
+      copyJsonButton.textContent = "已复制";
+    } catch (_clipboardError) {
+      copyJsonButton.textContent = "复制失败";
+    }
+  } finally {
     copyResetTimer = window.setTimeout(() => {
       copyJsonButton.textContent = ORIGINAL_COPY_TEXT;
       copyResetTimer = null;
     }, 1200);
-    return;
+    copyInFlight = false;
+    copyJsonButton.disabled = false;
   }
-  try {
-    await navigator.clipboard.writeText(lastJsonText);
-    copyJsonButton.textContent = "已复制";
-  } catch (_e) {
-    copyJsonButton.textContent = "复制失败";
-  }
-  copyResetTimer = window.setTimeout(() => {
-    copyJsonButton.textContent = ORIGINAL_COPY_TEXT;
-    copyResetTimer = null;
-  }, 1200);
 });
 
 if (clearTokenButton) {
