@@ -171,7 +171,7 @@ select:focus {
   padding: 0 18px;
 }
 
-.primary-button:hover {
+.primary-button:hover:not(:disabled) {
   background: var(--accent-strong);
 }
 
